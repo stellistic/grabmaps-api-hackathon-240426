@@ -1,0 +1,78 @@
+[
+  {
+    "post_id": "xhs-6637a1f2e41c000001f3c2a1",
+    "platform": "xhs",
+    "title": "One-North海底捞｜下班约会の完美选择",
+    "description": "下班之后跑去One-North的海底捞 人不多 服务超棒 新上了番茄汤底 男朋友说很清爽 还遇到生日的桌子 他们给跳了面条舞🎉 推荐！#新加坡美食 #hotpot #datenight #haidilao",
+    "post_url": "https://www.xiaohongshu.com/explore/6637a1f2e41c000001f3c2a1",
+    "author_handle": "@eatwith_lyn",
+    "author_name": "Lyn · 新加坡吃货日记",
+    "post_type": "normal",
+    "published_at": "2026-04-14T13:42:17.000Z",
+    "language": "zh",
+    "liked_count": 1284,
+    "comment_count": 63,
+    "image_blob_paths": [
+      "https://picsum.photos/seed/xhs-haidilao-1n-a/800/1000",
+      "https://picsum.photos/seed/xhs-haidilao-1n-b/800/1000"
+    ],
+    "extracted_hashtags": ["新加坡美食", "hotpot", "datenight", "haidilao"]
+  },
+  {
+    "post_id": "xhs-6634ccab0e1f0000017b31ce",
+    "platform": "xhs",
+    "title": "Haidilao Fusionopolis的隐藏菜单",
+    "description": "这家比VivoCity分店安静 包间也比较好订 我和男朋友坐了两个小时没人催 生日当天还送了生日面🎂 强推！#新加坡约会 #hotpot #生日餐",
+    "post_url": "https://www.xiaohongshu.com/explore/6634ccab0e1f0000017b31ce",
+    "author_handle": "@sg_foodie_jay",
+    "author_name": "Jay's SG Food Log",
+    "post_type": "normal",
+    "published_at": "2026-04-10T18:03:44.000Z",
+    "language": "zh",
+    "liked_count": 872,
+    "comment_count": 41,
+    "image_blob_paths": [
+      "https://picsum.photos/seed/xhs-haidilao-1n-c/800/1000"
+    ],
+    "extracted_hashtags": ["新加坡约会", "hotpot", "生日餐"]
+  },
+  {
+    "post_id": "ig-C6vY_oLRiQk",
+    "platform": "ig",
+    "title": "Late night hotpot @ One-North",
+    "description": "Post-work ritual: tomato broth, hand-pulled noodles, and the world's best service. Way quieter than VivoCity on a Thursday. @haidilaosingapore #datenight #haidilao #sgfood",
+    "post_url": "https://www.instagram.com/reel/C6vY_oLRiQk/",
+    "author_handle": "@foodsg.lina",
+    "author_name": "Lina · Food SG",
+    "post_type": "reel",
+    "published_at": "2026-04-12T22:17:05.000Z",
+    "language": "en",
+    "liked_count": 3104,
+    "comment_count": 88,
+    "view_count": 48210,
+    "image_blob_paths": [
+      "https://picsum.photos/seed/ig-haidilao-1n-a/900/1100"
+    ],
+    "extracted_hashtags": ["datenight", "haidilao", "sgfood"],
+    "extracted_at_mentions": ["@haidilaosingapore"]
+  },
+  {
+    "post_id": "tt-7367501902334365960",
+    "platform": "tiktok",
+    "title": "Haidilao One-North review",
+    "description": "Quieter than VivoCity, same food, same service. Good date-night pick when you don't want to scream over the crowd. Noodle dance is still immaculate. #haidilao #sgfood #hotpot #datenight",
+    "post_url": "https://www.tiktok.com/@sgeats/video/7367501902334365960",
+    "author_handle": "@sgeats",
+    "author_name": "SG Eats",
+    "post_type": "video",
+    "published_at": "2026-04-09T10:51:22.000Z",
+    "language": "en",
+    "liked_count": 5621,
+    "comment_count": 201,
+    "view_count": 120340,
+    "image_blob_paths": [
+      "https://picsum.photos/seed/tt-haidilao-1n-a/900/1100"
+    ],
+    "extracted_hashtags": ["haidilao", "sgfood", "hotpot", "datenight"]
+  }
+]

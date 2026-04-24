@@ -1,0 +1,19 @@
+{
+  "place_id": "6a4a6c1e-6f10-4c2a-9a4e-61c7a2dd0401",
+  "source": "google",
+  "source_id": "ChIJzXUh8sYP2jERqAyjaHt7hQ4",
+  "google_place_id": "ChIJzXUh8sYP2jERqAyjaHt7hQ4",
+  "name": "Haidilao Hot Pot",
+  "display_name": "Haidilao Hot Pot · One-North",
+  "formatted_address": "31 Ayer Rajah Cres, #01-14, Singapore 139959",
+  "location": { "lng": 103.7876, "lat": 1.2993 },
+  "neighborhood": "One-North",
+  "primary_type": "chinese_restaurant",
+  "types": ["chinese_restaurant", "restaurant", "point_of_interest"],
+  "cuisine_tags": ["hotpot", "chinese"],
+  "google_rating": 4.5,
+  "google_review_count": 1217,
+  "price_level": 3,
+  "known_handles": { "ig": "@haidilaosingapore" },
+  "seeded_at": "2026-04-18T08:14:02.000Z"
+}

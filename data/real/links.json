@@ -1,0 +1,30 @@
+[
+  {
+    "post_id": "xhs-6637a1f2e41c000001f3c2a1",
+    "place_id": "6a4a6c1e-6f10-4c2a-9a4e-61c7a2dd0401",
+    "confidence": 0.92,
+    "linked_by": "rule:name",
+    "reason": "title contains 'One-North海底捞'; hashtag #haidilao"
+  },
+  {
+    "post_id": "xhs-6634ccab0e1f0000017b31ce",
+    "place_id": "6a4a6c1e-6f10-4c2a-9a4e-61c7a2dd0401",
+    "confidence": 0.81,
+    "linked_by": "rule:name",
+    "reason": "title contains 'Haidilao Fusionopolis'; Fusionopolis is the One-North branch"
+  },
+  {
+    "post_id": "ig-C6vY_oLRiQk",
+    "place_id": "6a4a6c1e-6f10-4c2a-9a4e-61c7a2dd0401",
+    "confidence": 0.95,
+    "linked_by": "rule:handle",
+    "reason": "description mentions @haidilaosingapore + 'One-North'"
+  },
+  {
+    "post_id": "tt-7367501902334365960",
+    "place_id": "6a4a6c1e-6f10-4c2a-9a4e-61c7a2dd0401",
+    "confidence": 0.78,
+    "linked_by": "rule:name",
+    "reason": "title 'Haidilao One-North review' matches place name + neighborhood"
+  }
+]
