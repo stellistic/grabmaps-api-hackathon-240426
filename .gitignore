@@ -36,6 +36,24 @@ yarn-error.log*
 # vercel
 .vercel
 
+# claude code local settings (may contain user-specific permissions / paths)
+/.claude/settings.local.json
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Pipeline outputs (large JSON)
+data/*.json
+
+# But keep curated demo data if needed
+!data/real/
+
+# Optional: keep small config files
+!data/.gitkeep
+
+# Downloaded media
+public/images/
+
+# Logs / temp
+*.log
