@@ -45,6 +45,14 @@ type PipelinePost = {
   enrichment?: PipelineEnrichment;
 };
 
+type MediaStatus = "downloaded" | "expired" | "failed";
+
+type MediaPost = {
+  id: string;
+  localImagePaths: string[];
+  mediaStatus: MediaStatus;
+};
+
 function loadJson<T>(relPath: string, fallback: T): T {
   try {
     const full = path.join(process.cwd(), relPath);
@@ -66,9 +74,15 @@ const pipelinePosts = loadJson<PipelinePost[]>(
   "data/posts.enriched.json",
   []
 );
+const pipelineMedia = loadJson<MediaPost[]>("data/posts.media.json", []);
 
 const hasPipelineData =
   pipelinePlaces.length > 0 && pipelinePosts.length > 0;
+
+// Keyed by post id. Missing entry = never downloaded; we'll use remote URLs.
+const mediaById = new Map<string, MediaPost>(
+  pipelineMedia.map((m) => [m.id, m])
+);
 
 // Pre-index posts by placeIdHint for O(1) lookup.
 const postsByPlaceHint = new Map<string, PipelinePost[]>();
@@ -129,7 +143,29 @@ function buildCitation(posts: PipelinePost[]): string {
   return snippets.join(" · ");
 }
 
+// Resolve the hero image for a post: prefer the downloaded local file when
+// Stage-5 media is available; otherwise fall back to the remote CDN URL.
+function heroImageFor(p: PipelinePost): string | undefined {
+  const media = mediaById.get(p.id);
+  if (
+    media &&
+    media.mediaStatus === "downloaded" &&
+    media.localImagePaths[0]
+  ) {
+    return media.localImagePaths[0];
+  }
+  return p.imageUrls?.[0];
+}
+
 function toSchemaPost(p: PipelinePost): Post {
+  const hero = heroImageFor(p);
+  const remote = p.imageUrls ?? [];
+  // Put the hero path first so PlaceCard's image↔post pairing (which keys on
+  // image_blob_paths[0]) matches UiPlace.images. Remaining remote URLs stay
+  // after it, deduped.
+  const paths = hero
+    ? [hero, ...remote.filter((u) => u !== hero)]
+    : remote;
   return {
     post_id: p.id,
     platform: p.platform,
@@ -138,7 +174,7 @@ function toSchemaPost(p: PipelinePost): Post {
     post_url: p.postUrl,
     author_handle: p.authorHandle,
     language: p.language,
-    image_blob_paths: p.imageUrls ?? [],
+    image_blob_paths: paths,
   };
 }
 
@@ -147,7 +183,7 @@ function pipelinePlaceToUi(place: PipelinePlace): UiPlace {
   const km = kmBetween({ lng: place.lng, lat: place.lat }, ONE_NORTH);
   // One hero image per post so PlaceCard's image↔post pairing lines up.
   const images = topPosts
-    .map((p) => p.imageUrls?.[0])
+    .map((p) => heroImageFor(p))
     .filter((u): u is string => !!u);
   return {
     id: place.id,
@@ -177,4 +213,74 @@ export function getPostsForPlace(placeId: string): Post[] {
 export function isRealPlace(placeId: string): boolean {
   if (!hasPipelineData) return false;
   return postsByPlaceHint.has(placeId);
+}
+
+// --- Chat-search support --------------------------------------------------
+//
+// Exposes the same top-3-per-place join the UI uses, enriched with the raw
+// fields the chat ranker needs (snippet, praisedItems, sentiment, category,
+// formattedAddress). No new data imports — reuses the already-loaded JSON.
+
+export type ChatPostRef = {
+  id: string;
+  platform: Platform;
+  postUrl?: string;
+  snippet?: string;
+  praisedItems: string[];
+  sentiment: "positive" | "mixed" | "negative";
+  placeConfidence: number;
+};
+
+export type ChatPlace = {
+  id: string;
+  name: string;
+  neighborhood: Neighborhood;
+  rawNeighborhood?: string;
+  formattedAddress?: string;
+  category?: string;
+  cuisineTags: string[];
+  lngLat: [number, number];
+  distanceKm: number;
+  distanceLabel: string;
+  hasLocalMedia: boolean;
+  heroImage?: string;
+  topPosts: ChatPostRef[];
+};
+
+export function getChatPlaces(): ChatPlace[] {
+  if (!hasPipelineData) return [];
+  return pipelinePlaces.map((place) => {
+    const top = topPostsForPlace(place.id);
+    const km = kmBetween({ lng: place.lng, lat: place.lat }, ONE_NORTH);
+    const hero = top
+      .map((p) => heroImageFor(p))
+      .find((u): u is string => !!u);
+    const hasLocalMedia = top.some((p) => {
+      const m = mediaById.get(p.id);
+      return !!m && m.mediaStatus === "downloaded" && !!m.localImagePaths[0];
+    });
+    return {
+      id: place.id,
+      name: place.name,
+      neighborhood: coerceNeighborhood(place.neighborhood),
+      rawNeighborhood: place.neighborhood,
+      formattedAddress: place.formattedAddress,
+      category: place.category,
+      cuisineTags: place.cuisineTags ?? [],
+      lngLat: [place.lng, place.lat],
+      distanceKm: km,
+      distanceLabel: `${km.toFixed(1)} km`,
+      hasLocalMedia,
+      heroImage: hero,
+      topPosts: top.map((p) => ({
+        id: p.id,
+        platform: p.platform,
+        postUrl: p.postUrl,
+        snippet: p.enrichment?.socialProofSnippet,
+        praisedItems: p.enrichment?.praisedItems ?? [],
+        sentiment: p.enrichment?.sentiment ?? "positive",
+        placeConfidence: p.enrichment?.placeConfidence ?? 0,
+      })),
+    };
+  });
 }

@@ -309,6 +309,12 @@ social posts" footer. Mocks render identically to before.
 
 ## Overlap with the pipeline track (data layer)
 
+> **Superseded by Phase 5 in the Addendum below.** `lib/data-source.ts`
+> now reads the pipeline JSON directly (`data/places.grabmaps.json` +
+> `data/posts.enriched.json` + optional `data/posts.media.json`).
+> `data/real/*.json` is no longer imported. The paragraph below is kept
+> as historical record of what the overlap looked like mid-session.
+
 The app reads hand-curated JSON under `data/real/*.json`. The pipeline
 track produces pipeline-ready JSON under different names in `data/`.
 The swap is mechanical — same entry point (`lib/data-source.ts`), same
@@ -327,7 +333,14 @@ naive join key until Stage 4 links land.
 
 ## What's NOT done (save discovery time)
 
-- **Real-data swap** — see the overlap table above.
+> Updated after Phases 5–9. Items that were open at the mid-session
+> snapshot but have since landed are moved to the Addendum.
+
+- **Stage 4 link scoring** — the UI and Stage 5 still join posts to
+  places via `placeIdHint`. Many posts in `posts.enriched.json` carry
+  `placeIdHint`s from older seed runs that no longer match
+  `places.grabmaps.json`, so they're silently dropped by both. Fully
+  expected today; only Stage 4 or a Stage 2+ re-run will lift the count.
 - **Route alternatives** — `alternatives=true` not requested; single route.
 - **Walking / transit profile** — driving only.
 - **Voice / turn-by-turn playback** — directions are displayed as a
@@ -342,19 +355,232 @@ naive join key until Stage 4 links land.
   still ~72 dvh; a manual collapse/expand handle was discussed but not
   built because `fitBounds` padding already keeps the route above the
   sheet.
+- **Chat persistence / streaming** — deliberate per the approved plan;
+  transcript dies on refresh, single request per submit.
+- **Auto pan/zoom on chat-result selection** — tapping a chat result
+  highlights the pin and opens the bottom sheet; the map does not
+  pan/zoom.
+- **Cuisine coverage for chat** — GrabMaps Nearby rarely populates
+  `cuisineTags` (most are `[]`), so "dim sum" / "hotpot" rarely tag-match
+  and the ranker falls back to media-rich places. Demo script should
+  lean on neighborhood + price/vibe queries that actually fire.
 
 ## Natural next steps (in priority order)
 
-1. Wire `lib/data-source.ts` to consume `data/places.grabmaps.json` +
-   `data/posts.enriched.json`. Use the table in §8 as the field-mapping
-   contract.
-2. Pipeline Stage 5 (media downloads) → populate `Post.image_blob_paths`
-   with local WebP paths instead of remote picsum URLs. Update
-   `next.config.ts` if needed (local paths need no `remotePatterns`).
-3. Optional: recompute the route when `origin` transitions from
-   `fallback` → `geo` *if* a route is already showing. One `useEffect`
-   guarded on `route.status === "ready" && route.originSource === "fallback"`.
-4. Optional: replace `data/real/links.json` with pipeline Stage 4
-   output once it exists.
-5. Optional: add a single retry on 5xx in the GrabMaps proxy to absorb
+1. Re-run pipeline Stage 2+ so `posts.enriched.json` uses the current
+   `places.grabmaps.json` seed set. Would lift the "12 places with
+   media" count toward the full 40 and make "dim sum" / "hotpot"
+   queries match more places.
+2. Stage 4 link scoring — once it lands, replace `placeIdHint` in
+   `lib/data-source.ts` with the link-table join for tighter attribution.
+3. If the chat demo needs more cuisine hits before Stage 4/re-ingest:
+   hand-author a small `cuisineOverrides.json` keyed by `place.id` and
+   merge it into `getChatPlaces()`. Lower effort than inference.
+4. Optional: recompute route on `fallback → geo` origin transition.
+5. Optional: single retry on 5xx in the GrabMaps proxy to absorb
    the intermittent tile flake. Measure first.
+6. Optional: auto pan/zoom to the selected place on result tap /
+   `select_place` action. One `map.flyTo(place.lngLat)` call.
+
+---
+
+## Addendum — later in the session (Phases 5–9)
+
+The sections above describe phases 1–4 up through the Route-here feature.
+After that, the session closed out the pipeline-data swap, shipped a
+UI-scoped Stage 5, wired local media into the UI, added a multi-turn
+chat-to-find-food feature, and recentered the map on The Star Vista.
+
+### Phase 5 — Pipeline data swap (`lib/data-source.ts`)
+
+- Rewrote `lib/data-source.ts` to read `data/places.grabmaps.json` +
+  `data/posts.enriched.json` via `fs.readFileSync` (static `import` would
+  pull the ~49 MB enriched file into the server bundle).
+- Post index: filter to posts with `imageUrls.length > 0`, bucket by
+  `post.placeIdHint`, sort each bucket by `enrichment.placeConfidence`
+  desc, take top-3 per place. Citation composed from up to 2 unique
+  `socialProofSnippet` strings joined with " · ".
+- `data/real/*.json` no longer read. `MOCK_PLACES` retained as the
+  fallback when either pipeline file is missing or empty.
+- `components/Sheet/PlaceCard.tsx` — added a compact "Open post ↗" link
+  under each image, rendered only when `post.post_url` is truthy.
+
+### Phase 6 — Stage 5 media download (`scripts/download-media.ts`)
+
+New pipeline script, deliberately UI-scoped (cover only, no resize, no
+Stage-4 dependency). Mirrors `lib/data-source.ts` selection so the script
+downloads exactly what the UI renders.
+
+- Reads `data/places.grabmaps.json` + `data/posts.enriched.json`;
+  replicates the top-3-per-place join (`placeIdHint`-matched,
+  `imageUrls.length > 0`, sorted by `enrichment.placeConfidence` desc).
+- Downloads the first usable URL per selected post. Bytes are passed
+  through — no `sharp`, no resize. Extension from `Content-Type`:
+  `image/webp` → `.webp`, `image/jpeg` → `.jpg`, `image/png` → `.png`;
+  anything else counts as failed.
+- `sourcePostId` sanitised with `/[^a-zA-Z0-9_-]/g → "_"` before becoming
+  a path segment.
+- **Disk path**: `public/images/{platform}/{safeId}/cover.{ext}`.
+- **JSON path stored is UI-ready**: `/images/{platform}/{safeId}/cover.{ext}`
+  — no `public/` prefix, so Phase 7's wire-up is a direct pass-through.
+  Legacy project-relative paths (from earlier runs of the script) are
+  migrated to the web form on reuse.
+- Status taxonomy: `downloaded` (2xx + known image CT), `expired`
+  (403/404/410), `failed` (timeout / non-2xx / non-image / network /
+  disk). `mediaNote` carries a short human-readable diagnostic.
+- Concurrency: simple async worker pool (`MEDIA_CONCURRENCY`, default 6)
+  over native `fetch` with `AbortSignal.timeout(8000)`. Flushes
+  `data/posts.media.json` every 8 completions (mirrors the
+  `enrich-posts.ts` crash-safety pattern).
+- Idempotency: prior `downloaded` entries with files still on disk are
+  reused; `FORCE=1` bypasses. Entries with non-`downloaded` status are
+  always retried (CDN signatures rotate).
+- First run on this dataset: **36 downloads across 12 places** (posts
+  with `placeIdHint`s not in the current seed set are skipped — same as
+  the UI).
+
+### Phase 7 — Wire local media into the UI
+
+Extended `lib/data-source.ts` with a `MediaPost` index loaded from
+`data/posts.media.json` (optional — module loads cleanly if the file is
+absent):
+
+- New `heroImageFor(post)` helper: returns `localImagePaths[0]` when the
+  matching `MediaPost.mediaStatus === "downloaded"`; else falls back to
+  `post.imageUrls[0]`.
+- Applied in both `pipelinePlaceToUi` (→ `UiPlace.images`) and
+  `toSchemaPost` (→ `Post.image_blob_paths[0]`). Keeps PlaceCard's
+  image↔post pairing (matched on `image_blob_paths[0]`) aligned with the
+  hero in the image strip.
+- No `next.config.ts` change needed; local `/images/...` paths don't go
+  through Next's remote-image optimizer (and `PlaceCard` uses
+  `unoptimized` on every `<Image>`).
+
+### Phase 8 — Chat-to-find-food (new feature)
+
+New backend + frontend entry point for natural-language search over the
+already-loaded JSON.
+
+**Backend**
+
+| Path | Role |
+|---|---|
+| `lib/anthropic.ts` | Lazy server-side Anthropic factory. `hasAnthropicKey`, `getAnthropic`, `CHAT_MODEL`. Reads `ANTHROPIC_API_KEY` + optional `ANTHROPIC_BASE_URL` + `ANTHROPIC_MODEL` — Foundry-ready. |
+| `lib/chat-search.ts` | Pure logic. Types (`ExtractedIntent`, `ChatState`, `ChatAction`/`ChatActionWithTarget`, `ChatResult`, `ChatRequest`, `ChatResponse`), lexicons (cuisines / neighborhood aliases / vibes), `detectPureAction`, `detectMerge`, `isFreshQuery`, `keywordExtract`, `llmExtractIntent` (forced tool-use on `report_intent`), `mergeIntents`, `rank`, `buildReply`. |
+| `app/api/chat-search/route.ts` | POST handler — A/B/C branch ladder (see below). |
+| `lib/data-source.ts` | Extended with `getChatPlaces()` — returns the same top-3-per-place join enriched with `formattedAddress`, `category`, `cuisineTags`, and each post's `snippet` / `praisedItems` / `sentiment`. |
+
+**Control flow (A → B → C):**
+
+1. **Branch A — pure-action phrases.** Ordinal picks (`first one`,
+   `select the second`, `the third`, bare `first`/`second`/`third`) and
+   route phrases (`route me there`, `directions`, `how do I get there`,
+   `take me there`, `navigate`). Resolved against `state.lastResults`
+   (ordinals) or `state.selectedPlaceId` falling back to
+   `lastResults[0]` (route). On hit, short-circuits with
+   `action = select_place | route_to_place` and a one-line reply — no
+   re-ranking.
+2. **Branch B — deterministic merge phrases.** `cheaper`, `nearer`,
+   `closer`, `near me`, `more romantic`, `more family friendly`,
+   `for parents`. **Only fires when `state.intent` exists** — guard
+   added after an early bug where "romantic hotpot near me" hit merge
+   on turn 1 via the `near me` sub-phrase and bypassed cuisine/vibe
+   extraction. On turn 1 it now falls through to Branch C.
+3. **Branch C — full extraction.** Calls `llmExtractIntent` when
+   `ANTHROPIC_API_KEY` is present; falls back to `keywordExtract` on
+   missing key / thrown error / empty result. Then the **freshness
+   heuristic** (per the approved amendment): if the message has a
+   cuisine / neighborhood / category word AND no explicit follow-up
+   wording (`cheaper|nearer|closer|more|instead|else|but`), **replace**
+   prior intent wholesale; otherwise **merge** the extracted values over
+   prior (vibes extend, other fields overwrite).
+
+`buildReply` only mentions cuisine / neighborhood / price in the reply
+text when at least one result actually fired on that term — avoids
+"Found 3 hotpot for you" when zero results matched hotpot.
+
+**Ranker score rules** (`rank` in `lib/chat-search.ts`):
+
+- cuisine tag match +3; category-only cuisine hit +2
+- neighborhood match +2
+- vibe-in-snippet +1 each
+- mustHave-in-snippet/praised +2 each
+- any post has `sentiment === "positive"` → +1
+- `hasLocalMedia` → +1
+- price hint matches category keyword → +1
+- `preferNearer`: subtract `min(km, 3) * 0.4` (≈ 1.2 max penalty at
+  3 km+)
+
+Primary sort score desc, tiebreak distance asc. Fallback when no result
+scores > 0: the top-3 places that have local hero media.
+
+**Frontend**
+
+| Path | Role |
+|---|---|
+| `components/Chat/ChatPanel.tsx` | Self-contained multi-turn panel. Transcript (user + assistant bubbles), three suggested-prompt pills (exact strings from the task brief), result cards with hero thumb + name + `neighborhood · distance · category` + reason. Keeps local `messages`, `state`, `results`. Sends `{ message, history, state }` per submit. |
+| `components/App.tsx` | Added `chatOpen` state, bottom-left "Ask for food" FAB (hidden while chat is open), and a new `handleRouteToPlaceId(placeId)` factored out of `handleRouteHere` — looks up the place by id and fires directions in the same tick so the chat's `route_to_place` action doesn't depend on `selectedPlaceId` being set first. |
+
+**Action dispatch in the panel**: `select_place` → `handlePinSelect`
+(opens bottom sheet). `route_to_place` → `handleRouteToPlaceId`. Both
+also close the panel on mobile (`matchMedia('(min-width: 640px)').matches
+=== false`) so the bottom sheet has room to open.
+
+**Verified flows** (all 200 OK on localhost):
+
+1. `"romantic hotpot near me"` → `intent={cuisines:[hotpot], vibes:[romantic]}`, 3 results, `action.type=none`.
+2. Follow-up `"first one"` → `action={select_place, <first id>}`, `state.selectedPlaceId` set.
+3. Follow-up `"how do I get there"` → `action={route_to_place, <id>}`.
+4. Follow-up `"something cheaper"` → merged intent keeps `hotpot`/`romantic`, adds `priceHint:cheap`.
+5. After prior hotpot results, `"italian in Holland V"` → freshness heuristic replaces: `intent={cuisines:[italian], neighborhood:"Holland Village"}`.
+6. `"cheap eats in Holland V"` → `matchedTerms: [Holland Village, cheap]`, hero image served from `/images/tiktok/…/cover.jpg`.
+
+### Phase 9 — Map recentered on The Star Vista
+
+Single-file change: `components/Map/GrabMap.tsx` — renamed file-local
+`ONE_NORTH_LNG_LAT` → `STAR_VISTA_LNG_LAT` and updated coords to
+`[103.7886, 1.3066]` (MapLibre `[lng, lat]` order). The `setCenter` call
+at line 166 uses the new name.
+
+**Deliberately untouched** (the user's request was specifically about the
+visual center):
+
+- `lib/directions.ts` `ONE_NORTH_LNG_LAT` — route-origin fallback when
+  geolocation is denied. Shifting would silently change where "from
+  One-North" routes start.
+- `lib/data-source.ts` `ONE_NORTH` — anchor for `distanceLabel` and
+  the chat-search `preferNearer` bias. Shifting would move every card's
+  displayed distance.
+
+## File inventory — additions (Phases 5–9)
+
+### New
+
+| Path | Role |
+|---|---|
+| `scripts/download-media.ts` | Stage 5 UI-scoped script — downloads one cover per top-3 post, writes `data/posts.media.json`, files under `public/images/`. |
+| `lib/anthropic.ts` | Server-side Anthropic factory (Foundry-ready). |
+| `lib/chat-search.ts` | Chat-search types, intent parser (LLM + keyword fallback), phrase detectors, ranker, reply templates. |
+| `app/api/chat-search/route.ts` | `POST /api/chat-search` — A/B/C ladder with the freshness heuristic. |
+| `components/Chat/ChatPanel.tsx` | In-memory multi-turn chat panel with result cards. |
+| `data/posts.media.json` | Runtime output of `scripts/download-media.ts` — UI-ready `/images/...` paths. |
+| `public/images/{platform}/{sourcePostId}/cover.{webp,jpg,png}` | Downloaded hero covers (36 files after first run on this dataset). |
+
+### Modified
+
+| Path | Change |
+|---|---|
+| `lib/data-source.ts` | Rewrote to read pipeline JSON via `fs.readFileSync`; added `heroImageFor`, `getChatPlaces`, optional `MediaPost` index from `posts.media.json`. No longer imports `data/real/*.json`. |
+| `components/Sheet/PlaceCard.tsx` | Added "Open post ↗" link under each image when `post.post_url` is present. |
+| `components/App.tsx` | Added chat `chatOpen` + FAB + `ChatPanel` wire-up; factored `handleRouteToPlaceId(placeId)` out of `handleRouteHere` so the chat can route without depending on selection-state timing. |
+| `components/Map/GrabMap.tsx` | Initial `setCenter` constant renamed + repointed to The Star Vista (`[103.7886, 1.3066]`). |
+
+### Untouched (explicitly)
+
+- `lib/directions.ts`, `lib/filters.ts`, `lib/places.ts`, `lib/types.ts`
+- `app/api/grabmaps/[...path]/route.ts`, `app/api/places/*`
+- `components/Map/GrabMap.tsx` pin-overlay / route-layer logic
+- `components/Sheet/BottomSheet.tsx`
+- `next.config.ts`, `eslint.config.mjs`, `package.json`
+
+No new deps were installed in Phases 5–9.

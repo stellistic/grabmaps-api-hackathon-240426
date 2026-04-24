@@ -2,14 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import GrabMap from "@/components/Map/GrabMap";
-import SuggestionChips from "@/components/Chips/SuggestionChips";
 import BottomSheet from "@/components/Sheet/BottomSheet";
+import ChatPanel from "@/components/Chat/ChatPanel";
 import {
   fetchDirections,
   ONE_NORTH_LNG_LAT,
   type RouteResult,
 } from "@/lib/directions";
-import { highlightedIdsFor } from "@/lib/filters";
 import type { UiPlace } from "@/lib/places";
 import type { Post } from "@/lib/types";
 
@@ -33,7 +32,6 @@ type OriginState = {
 };
 
 export default function App({ initialPlaces }: Props) {
-  const [activeChipId, setActiveChipId] = useState<string | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [postsByPlace, setPostsByPlace] = useState<Record<string, Post[]>>({});
   const [route, setRoute] = useState<RouteState | null>(null);
@@ -41,6 +39,7 @@ export default function App({ initialPlaces }: Props) {
     lngLat: ONE_NORTH_LNG_LAT,
     source: "fallback",
   });
+  const [chatOpen, setChatOpen] = useState(true);
 
   // One-shot geolocation on mount. Requires HTTPS or localhost; silently
   // keeps the One-North fallback on denial, timeout, or insecure context.
@@ -65,11 +64,6 @@ export default function App({ initialPlaces }: Props) {
       cancelled = true;
     };
   }, []);
-
-  const highlightedIds = useMemo(
-    () => highlightedIdsFor(activeChipId, initialPlaces),
-    [activeChipId, initialPlaces]
-  );
 
   const selectedPlace = useMemo(
     () => initialPlaces.find((p) => p.id === selectedPlaceId) ?? null,
@@ -111,17 +105,17 @@ export default function App({ initialPlaces }: Props) {
     setRoute(null);
   };
 
-  const handleRouteHere = async () => {
-    if (!selectedPlace) return;
-    const placeId = selectedPlace.id;
+  // Route to a place by id. Independent of `selectedPlace` / selection-state
+  // timing — looks the place up directly so callers can trigger routing in
+  // the same tick as a selection (used by the chat `route_to_place` action).
+  const handleRouteToPlaceId = async (placeId: string) => {
+    const place = initialPlaces.find((p) => p.id === placeId);
+    if (!place) return;
+    setSelectedPlaceId(placeId);
     setRoute({ placeId, status: "loading" });
     const usedOrigin = origin;
     try {
-      const result = await fetchDirections(
-        usedOrigin.lngLat,
-        selectedPlace.lngLat
-      );
-      // Guard against stale responses if the user switched pins mid-flight.
+      const result = await fetchDirections(usedOrigin.lngLat, place.lngLat);
       setRoute((prev) =>
         prev && prev.placeId === placeId
           ? {
@@ -143,6 +137,11 @@ export default function App({ initialPlaces }: Props) {
     }
   };
 
+  const handleRouteHere = () => {
+    if (!selectedPlace) return;
+    void handleRouteToPlaceId(selectedPlace.id);
+  };
+
   const selectedPosts =
     selectedPlaceId ? postsByPlace[selectedPlaceId] ?? null : null;
 
@@ -161,18 +160,33 @@ export default function App({ initialPlaces }: Props) {
     >
       <GrabMap
         places={initialPlaces}
-        highlightedIds={highlightedIds}
         selectedId={selectedPlaceId}
         onPinSelect={handlePinSelect}
         route={routeForSelected?.result?.geometry ?? null}
       />
-      <SuggestionChips active={activeChipId} onToggle={setActiveChipId} />
       <BottomSheet
         place={selectedPlace}
         posts={selectedPosts}
         route={routeForSelected}
         onRouteHere={handleRouteHere}
         onClose={handleClose}
+      />
+      {!chatOpen && (
+        <button
+          type="button"
+          onClick={() => setChatOpen(true)}
+          className="fixed bottom-4 left-4 z-40 rounded-full bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-lg hover:bg-emerald-700"
+          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
+          aria-label="Open chat to find food"
+        >
+          Ask for food
+        </button>
+      )}
+      <ChatPanel
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        onSelectPlace={handlePinSelect}
+        onRoutePlace={(id) => void handleRouteToPlaceId(id)}
       />
     </main>
   );

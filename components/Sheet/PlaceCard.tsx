@@ -1,9 +1,16 @@
 "use client";
 
 import Image from "next/image";
+import type { ComponentType } from "react";
 import { formatDistance, formatDuration } from "@/lib/directions";
 import type { UiPlace } from "@/lib/places";
 import type { Platform, Post } from "@/lib/types";
+import {
+  AiSparkleIcon,
+  InstagramIcon,
+  TikTokIcon,
+  XhsIcon,
+} from "@/components/PlatformIcons";
 import type { RouteState } from "./BottomSheet";
 
 const PRICE_SYMBOL: Record<1 | 2 | 3 | 4, string> = {
@@ -14,15 +21,23 @@ const PRICE_SYMBOL: Record<1 | 2 | 3 | 4, string> = {
 };
 
 const PLATFORM_LABEL: Record<Platform, string> = {
-  xhs: "XHS",
+  xhs: "Xiaohongshu",
   tiktok: "TikTok",
-  ig: "IG",
+  ig: "Instagram",
 };
 
-const PLATFORM_CLASS: Record<Platform, string> = {
-  xhs: "bg-rose-100 text-rose-700",
-  tiktok: "bg-zinc-900 text-white",
-  ig: "bg-fuchsia-100 text-fuchsia-700",
+// Brand-leaning chrome. Instagram gets its canonical gradient; TikTok stays
+// monochrome (the official mark is monochrome when small); XHS gets its red.
+const PLATFORM_PILL_CLASS: Record<Platform, string> = {
+  xhs: "bg-[#FF2442] text-white",
+  tiktok: "bg-black text-white",
+  ig: "bg-gradient-to-br from-[#515BD4] via-[#E1306C] to-[#FCAF45] text-white",
+};
+
+const PLATFORM_ICON: Record<Platform, ComponentType<{ size?: number }>> = {
+  xhs: XhsIcon,
+  tiktok: TikTokIcon,
+  ig: InstagramIcon,
 };
 
 const MANEUVER_ARROW: Record<string, string> = {
@@ -184,16 +199,20 @@ export default function PlaceCard({
                   style={{ objectFit: "cover" }}
                   unoptimized
                 />
-                {post && (
-                  <span
-                    className={
-                      "absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-semibold " +
-                      PLATFORM_CLASS[post.platform]
-                    }
-                  >
-                    {PLATFORM_LABEL[post.platform]}
-                  </span>
-                )}
+                {post && (() => {
+                  const PlatformIcon = PLATFORM_ICON[post.platform];
+                  return (
+                    <span
+                      className={
+                        "absolute left-2 top-2 flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold shadow-sm ring-1 ring-black/10 " +
+                        PLATFORM_PILL_CLASS[post.platform]
+                      }
+                    >
+                      <PlatformIcon size={13} />
+                      <span>{PLATFORM_LABEL[post.platform]}</span>
+                    </span>
+                  );
+                })()}
               </div>
               {post && (
                 <div
@@ -226,8 +245,15 @@ export default function PlaceCard({
       </div>
 
       <div className="rounded-xl bg-emerald-50/70 p-3 text-sm text-emerald-900">
-        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
-          Why this matched
+        <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+          <AiSparkleIcon size={14} className="shrink-0" />
+          <span>Why this matched</span>
+          <span
+            className="ml-auto rounded-full bg-white/70 px-1.5 py-0.5 text-[9px] font-bold tracking-normal text-emerald-700 ring-1 ring-emerald-200"
+            aria-label="AI-generated summary"
+          >
+            AI
+          </span>
         </div>
         <p className="leading-snug">{place.citation}</p>
         {hasPosts && (

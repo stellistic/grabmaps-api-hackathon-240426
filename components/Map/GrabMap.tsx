@@ -13,7 +13,7 @@ const GRABMAPS_CDN_URL =
   "https://maps.grab.com/developer/assets/js/grabmaps.es.js";
 const GRABMAPS_LOCAL_URL = "/vendor/grabmaps.es.js";
 
-const ONE_NORTH_LNG_LAT: [number, number] = [103.7881, 1.3008];
+const STAR_VISTA_LNG_LAT: [number, number] = [103.7886, 1.3066];
 
 type GrabMapsBuilderChain = {
   setBaseUrl: (url: string) => GrabMapsBuilderChain;
@@ -81,7 +81,6 @@ type GrabMapModule = {
 
 type Props = {
   places: UiPlace[];
-  highlightedIds: Set<string>;
   selectedId: string | null;
   onPinSelect: (id: string | null) => void;
   route: LineString | null;
@@ -109,7 +108,6 @@ function bboxOf(line: LineString): [[number, number], [number, number]] {
 
 export default function GrabMap({
   places,
-  highlightedIds,
   selectedId,
   onPinSelect,
   route,
@@ -163,7 +161,7 @@ export default function GrabMap({
 
       let builder = new MapBuilder(client)
         .setContainer(el)
-        .setCenter(ONE_NORTH_LNG_LAT)
+        .setCenter(STAR_VISTA_LNG_LAT)
         .setZoom(15)
         .enableNavigation()
         .enableAttribution();
@@ -265,8 +263,6 @@ export default function GrabMap({
     apply();
   }, [map, ready, route]);
 
-  const noFilter = highlightedIds.size === places.length;
-
   return (
     <div
       ref={containerRef}
@@ -284,8 +280,6 @@ export default function GrabMap({
         >
           {places.map((place) => {
             const { x, y } = map.project(place.lngLat);
-            const highlighted = highlightedIds.has(place.id);
-            const dimmed = !noFilter && !highlighted;
             const isSelected = selectedId === place.id;
             return (
               <button
@@ -299,9 +293,7 @@ export default function GrabMap({
                   top: 0,
                   transform: `translate3d(${x}px, ${y}px, 0) translate(-50%, -100%)`,
                   pointerEvents: "auto",
-                  opacity: dimmed ? 0.28 : 1,
                   zIndex: isSelected ? 20 : 10,
-                  transition: "opacity 180ms ease",
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
@@ -325,18 +317,37 @@ export default function GrabMap({
                     outlineOffset: 2,
                   }}
                 >
-                  <Image
-                    src={place.images[0]}
-                    alt=""
-                    width={88}
-                    height={88}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                    }}
-                    unoptimized
-                  />
+                  {place.images[0] ? (
+                    <Image
+                      src={place.images[0]}
+                      alt=""
+                      width={88}
+                      height={88}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
+                      }}
+                      unoptimized
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      style={{
+                        display: "flex",
+                        width: "100%",
+                        height: "100%",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        background: "rgb(16 185 129)",
+                        color: "white",
+                        fontSize: 16,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {place.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
                 </span>
                 <span
                   style={{

@@ -8,10 +8,57 @@ import { env, requireEnv } from "./_lib/env.js";
 import { dataPath, readJson, writeJsonAtomic } from "./_lib/io.js";
 
 const BASE_URL = env("GRABMAPS_BASE_URL") ?? "https://maps.grab.com";
-const CENTER = { lat: 1.3008, lng: 103.7881 }; // 3 Media Close / One-North
-const NEARBY_RADIUS_KM = Number(env("NEARBY_RADIUS_KM") ?? 2);
-const MAX_PLACES = Number(env("MAX_PLACES") ?? 30);
-const KEYWORDS = ["restaurant", "hotpot", "cafe Holland Village"];
+
+// Grab HQ reference — used to drop places that are geographically far from
+// the demo map. The UI centers here; pins more than MAX_DISTANCE_KM away
+// make the map look broken (pins floating off-screen).
+const GRAB_HQ = { lat: 1.3008, lng: 103.7881 }; // 3 Media Close / One-North
+const MAX_DISTANCE_KM = Number(env("MAX_DISTANCE_KM") ?? 3);
+
+// Multi-center nearby sweep. Each center contributes up to ~30 POIs. The
+// overlap between One-North and Buona Vista fills in the Rochester corridor
+// that would otherwise fall in a gap between single-center circles.
+interface SeedCenter {
+  name: string;
+  lat: number;
+  lng: number;
+  radiusKm: number;
+}
+const SEED_CENTERS: SeedCenter[] = [
+  // Tight-radius center exactly on The Star Vista mall. The Buona Vista entry
+  // below sits at the MRT (250m north), so its rank-by-distance favors MRT
+  // tenants over mall tenants — this one specifically catches the mall.
+  { name: "The Star Vista (mall)", lat: 1.3076, lng: 103.7882, radiusKm: 0.2 },
+  // Tight-radius on The Metropolis — similar pattern. Peach Garden and other
+  // dim-sum / Chinese tenants live here but the generic Rochester center
+  // doesn't rank them high enough.
+  { name: "The Metropolis (mall)", lat: 1.3066, lng: 103.7910, radiusKm: 0.15 },
+  { name: "One-North (Grab HQ)", lat: 1.3008, lng: 103.7881, radiusKm: 1.5 },
+  { name: "Buona Vista / Star Vista", lat: 1.3068, lng: 103.7905, radiusKm: 1.0 },
+  { name: "Rochester / Fusionopolis", lat: 1.3045, lng: 103.7888, radiusKm: 0.8 },
+  { name: "Holland Village", lat: 1.3119, lng: 103.7960, radiusKm: 0.8 },
+  { name: "Ghim Moh / Holland Drive", lat: 1.3120, lng: 103.7880, radiusKm: 0.8 },
+  { name: "Kent Ridge / Science Park", lat: 1.2958, lng: 103.7869, radiusKm: 1.0 },
+];
+
+// Targeted keyword searches — Grab's F&B nearby response misses some
+// landmark food destinations. These explicit queries catch them if the
+// flaky /poi/v1/search endpoint is up.
+const KEYWORDS = [
+  "timbre+",
+  "star vista",
+  "rochester mall",
+  "timbre+ one-north",
+  "hawker holland drive",
+  // Dim sum / Chinese cuisine landmarks. Peach Garden lives at The Metropolis,
+  // Canton Paradise at Star Vista, Crystal Jade at Holland V.
+  "peach garden metropolis",
+  "canton paradise",
+  "crystal jade",
+  "dim sum",
+];
+
+const MAX_PLACES = Number(env("MAX_PLACES") ?? 70);
 const OUTPUT_FILE = dataPath("places.grabmaps.json");
 
 type GrabPoi = Record<string, unknown>;
@@ -57,10 +104,10 @@ async function grabFetch(path: string, params: Record<string, string>): Promise<
   }
 }
 
-async function fetchNearby(): Promise<GrabPoi[]> {
+async function fetchNearby(center: SeedCenter): Promise<GrabPoi[]> {
   const body = await grabFetch("/api/v1/maps/place/v2/nearby", {
-    location: `${CENTER.lat},${CENTER.lng}`,
-    radius: String(NEARBY_RADIUS_KM),
+    location: `${center.lat},${center.lng}`,
+    radius: String(center.radiusKm),
     limit: "30",
     rankBy: "distance",
     language: "en",
@@ -72,10 +119,25 @@ async function fetchKeyword(keyword: string): Promise<GrabPoi[]> {
   const body = await grabFetch("/api/v1/maps/poi/v1/search", {
     keyword,
     country: "SGP",
-    location: `${CENTER.lat},${CENTER.lng}`,
-    limit: "20",
+    location: `${GRAB_HQ.lat},${GRAB_HQ.lng}`,
+    // 40 (vs 20) because mall-scoped queries ("star vista",
+    // "rochester mall") have 20-25 real food-tenant hits — a lower cap
+    // truncates the long tail.
+    limit: "40",
   });
   return extractPoiArray(body);
+}
+
+// Haversine distance in km between two lat/lng points. Used to drop places
+// that Grab returned but are geographically irrelevant to the demo.
+function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const R = 6371;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const lat1 = (aLat * Math.PI) / 180;
+  const lat2 = (bLat * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
 }
 
 function extractPoiArray(body: Record<string, unknown>): GrabPoi[] {
@@ -221,6 +283,25 @@ function isFoodPlace(poi: GrabPoi): boolean {
     return false;
   }
 
+  const categories = Array.isArray(poi.categories) ? (poi.categories as Array<Record<string, unknown>>) : [];
+  const categoryNames = categories
+    .map((entry) => (typeof entry.category_name === "string" ? entry.category_name.toLowerCase() : ""))
+    .filter((n) => n.length > 0);
+
+  // Veto: GrabMaps sometimes tags non-restaurants (recreation centers,
+  // convenience stores) with `business_type: "food and beverage"` while the
+  // detailed `categories[]` tells the real story. If every detailed category
+  // is non-food, reject the POI regardless of the top-level signals.
+  if (categoryNames.length > 0) {
+    const anyFood = categoryNames.some(
+      (n) =>
+        n === "food and beverage" ||
+        n.startsWith("food and beverage::") ||
+        n.includes("restaurant"),
+    );
+    if (!anyFood) return false;
+  }
+
   const businessType = typeof poi.business_type === "string" ? poi.business_type.toLowerCase() : "";
   if (businessType === "food and beverage" || businessType.includes("restaurant")) {
     return true;
@@ -231,12 +312,8 @@ function isFoodPlace(poi: GrabPoi): boolean {
     return true;
   }
 
-  const categories = Array.isArray(poi.categories) ? (poi.categories as Array<Record<string, unknown>>) : [];
-  for (const entry of categories) {
-    const categoryName = typeof entry.category_name === "string" ? entry.category_name.toLowerCase() : "";
-    if (categoryName === "food and beverage" || categoryName.includes("restaurant")) {
-      return true;
-    }
+  for (const n of categoryNames) {
+    if (n === "food and beverage" || n.includes("restaurant")) return true;
   }
 
   return false;
@@ -275,33 +352,33 @@ function normalizePlace(poi: GrabPoi): NormalizedPlace | null {
   };
 }
 
+function withinDemoRadius(place: NormalizedPlace | { lat: number; lng: number }): boolean {
+  return distanceKm(GRAB_HQ.lat, GRAB_HQ.lng, place.lat, place.lng) <= MAX_DISTANCE_KM;
+}
+
 async function main(): Promise<void> {
   console.log(
-    "[seed-grabmaps] center=%s,%s radiusKm=%d maxPlaces=%d",
-    CENTER.lat,
-    CENTER.lng,
-    NEARBY_RADIUS_KM,
-    MAX_PLACES
+    "[seed-grabmaps] grabHQ=%s,%s maxDistanceKm=%d maxPlaces=%d centers=%d",
+    GRAB_HQ.lat,
+    GRAB_HQ.lng,
+    MAX_DISTANCE_KM,
+    MAX_PLACES,
+    SEED_CENTERS.length
   );
 
   const existing = await readJson<NormalizedPlace[]>(OUTPUT_FILE, []);
-  // Drop previously-cached non-food rows so earlier runs don't pollute the output.
-  const existingFood = existing.filter((place) => isFoodPlace(place.raw));
-  const droppedExisting = existing.length - existingFood.length;
-  const bySourceId = new Map(existingFood.map((place) => [place.sourceId, place]));
+  // Drop prior non-food and geographically-irrelevant rows so earlier runs
+  // don't pollute the output with pins floating off the demo map.
+  const existingClean = existing.filter(
+    (place) => isFoodPlace(place.raw) && withinDemoRadius(place),
+  );
+  const droppedExisting = existing.length - existingClean.length;
+  const bySourceId = new Map(existingClean.map((place) => [place.sourceId, place]));
   const candidates: GrabPoi[] = [];
 
-  try {
-    const nearby = await fetchNearby();
-    console.log("[seed-grabmaps] nearby returned %d candidates", nearby.length);
-    candidates.push(...nearby);
-  } catch (error) {
-    console.warn(
-      "[seed-grabmaps] nearby failed: %s",
-      error instanceof Error ? error.message : String(error)
-    );
-  }
-
+  // Keyword search runs FIRST so landmarks that the user explicitly named
+  // (Timbre+, Star Vista) claim slots before the nearby sweep burns the
+  // MAX_PLACES budget on generic Holland Village tenants.
   for (const keyword of KEYWORDS) {
     try {
       const hits = await fetchKeyword(keyword);
@@ -312,6 +389,25 @@ async function main(): Promise<void> {
         "[seed-grabmaps] keyword=%o failed: %s",
         keyword,
         error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  for (const center of SEED_CENTERS) {
+    try {
+      const nearby = await fetchNearby(center);
+      console.log(
+        "[seed-grabmaps] nearby@%o (%dkm) returned %d candidates",
+        center.name,
+        center.radiusKm,
+        nearby.length,
+      );
+      candidates.push(...nearby);
+    } catch (error) {
+      console.warn(
+        "[seed-grabmaps] nearby@%o failed: %s",
+        center.name,
+        error instanceof Error ? error.message : String(error),
       );
     }
   }
@@ -329,11 +425,37 @@ async function main(): Promise<void> {
     candidates.length
   );
 
+  // Landmark-priority insertion — tenants at named landmarks go first so they
+  // claim slots before the MAX_PLACES cap kicks in. Matches are keyed off
+  // formatted_address substrings and by-name for places where GrabMaps
+  // returns a bare name without the mall address.
+  const isPriorityLandmark = (poi: GrabPoi): boolean => {
+    const addr = String(poi.formatted_address ?? "").toLowerCase();
+    const name = String(poi.name ?? "").toLowerCase();
+    // Vista Exchange Green = Star Vista postal address
+    if (addr.includes("vista exchange green")) return true;
+    // 9 North Buona Vista = The Metropolis
+    if (addr.includes("9 north buona vista") || addr.includes("9, north buona vista")) return true;
+    if (name.includes("the metropolis")) return true;
+    // Peach Garden specifically — user called it out by name
+    if (name.includes("peach garden")) return true;
+    return false;
+  };
+  const prioritized = [
+    ...foodCandidates.filter(isPriorityLandmark),
+    ...foodCandidates.filter((poi) => !isPriorityLandmark(poi)),
+  ];
+
   let skipped = 0;
-  for (const poi of foodCandidates) {
+  let farFromHQ = 0;
+  for (const poi of prioritized) {
     const normalized = normalizePlace(poi);
     if (!normalized) {
       skipped++;
+      continue;
+    }
+    if (!withinDemoRadius(normalized)) {
+      farFromHQ++;
       continue;
     }
     bySourceId.set(normalized.sourceId, normalized);
@@ -345,11 +467,20 @@ async function main(): Promise<void> {
   const output = Array.from(bySourceId.values()).slice(0, MAX_PLACES);
   await writeJsonAtomic(OUTPUT_FILE, output);
   console.log(
-    "[seed-grabmaps] wrote %d places to data/places.grabmaps.json (skipped=%d, dropped_existing=%d)",
+    "[seed-grabmaps] wrote %d places (skipped=%d far_from_hq=%d dropped_existing=%d)",
     output.length,
     skipped,
-    droppedExisting
+    farFromHQ,
+    droppedExisting,
   );
+
+  // Summarise geographic spread so we can see if the clusters are really spread.
+  const neighborhoodCounts: Record<string, number> = {};
+  for (const p of output) {
+    const key = p.neighborhood ?? "(unclassified)";
+    neighborhoodCounts[key] = (neighborhoodCounts[key] ?? 0) + 1;
+  }
+  console.log("[seed-grabmaps] by neighborhood:", neighborhoodCounts);
 }
 
 main().catch((error) => {
